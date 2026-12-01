@@ -1,54 +1,52 @@
 # Exam Prep Skills
 
-Tiga skill pendamping persiapan ujian untuk **SD, SMP, SMA/SMK, dan perguruan tinggi**. Setiap skill aktif **hanya saat dipanggil eksplisit** dan tidak boleh menyala otomatis untuk obrolan umum.
+Three exam preparation companion skills for **elementary, middle school, high school/vocational school, and university** students. Each skill activates **only when explicitly invoked** and must never turn on automatically for general conversation.
 
-| Skill | Fungsi utama |
+| Skill | Main purpose |
 | --- | --- |
-| [`exam-prep-deepdive`](exam-prep-deepdive/SKILL.md) | Menjelaskan konsep, teori, rumus, kisi-kisi, dan studi kasus dengan pendampingan bertahap. |
-| [`exam-prep-questions`](exam-prep-questions/SKILL.md) | Membuat latihan soal, memutar urutan dan bobot, menjalankan kuis interaktif, mengekspor ke Google Form/Moodle, atau menjalankan kuis web lokal. |
-| [`exam-prep-resume`](exam-prep-resume/SKILL.md) | Membaca jawaban/percakapan sebelumnya dan menyusun raport belajar: kuat, perlu didalami, dan belum terbukti dipahami. |
+| [`exam-prep-deepdive`](exam-prep-deepdive/SKILL.md) | Explains concepts, theory, formulas, exam blueprints, and case studies through guided, step-by-step mentoring. |
+| [`exam-prep-questions`](exam-prep-questions/SKILL.md) | Creates practice questions, shuffles order and weights, runs interactive quizzes, exports to Google Forms/Moodle, or serves a local web quiz. |
+| [`exam-prep-resume`](exam-prep-resume/SKILL.md) | Reads previous answers/conversations and produces a learning report: strengths, topics to deepen, and areas not yet proven. |
 
-## Pemasangan
+## Installation
 
-### Lewat `npx skills`
-
-Ganti `OWNER` dengan pemilik repository GitHub.
+### With `npx skills`
 
 ```bash
-# Lihat skill yang tersedia
-npx skills add OWNER/exam-prep --list
+# List available skills
+npx skills add ernestoyoofi/exam-prep --list
 
-# Pasang ke OpenCode secara global
-npx skills add OWNER/exam-prep --skill '*' -a opencode -g -y
+# Install globally for OpenCode
+npx skills add ernestoyoofi/exam-prep --skill '*' -a opencode -g -y
 
-# Pasang ke agent lain, misalnya Claude Code + Codex
-npx skills add OWNER/exam-prep --skill '*' -a claude-code -a codex -g -y
+# Install for other agents, for example Claude Code + Codex
+npx skills add ernestoyoofi/exam-prep --skill '*' -a claude-code -a codex -g -y
 ```
 
-### Lewat `bunx`
+### With `bunx`
 
 ```bash
-bunx skills add OWNER/exam-prep --list
-bunx skills add OWNER/exam-prep --skill '*' -a opencode -g -y
+bunx skills add ernestoyoofi/exam-prep --list
+bunx skills add ernestoyoofi/exam-prep --skill '*' -a opencode -g -y
 ```
 
-### Dari checkout lokal
+### From a local checkout
 
-Jalankan dari akar repository:
+Run from the repository root:
 
 ```bash
 npx skills add . --skill '*' -a opencode --copy -y
 ```
 
-Atau salin folder skill secara manual:
+Or copy the skill folders manually:
 
 ```bash
 cp -R exam-prep-deepdive exam-prep-questions exam-prep-resume ~/.config/opencode/skills/
 ```
 
-### Dari release `v1`, `v2`, atau `v3`
+### From a `v1`, `v2`, or `v3` release
 
-Setiap release menerbitkan tiga aset berformat `.skill`:
+Each release publishes three `.skill` assets:
 
 ```text
 exam-prep-deepdive.skill
@@ -56,28 +54,28 @@ exam-prep-questions.skill
 exam-prep-resume.skill
 ```
 
-Contoh instalasi satu aset langsung:
+Example of installing one asset directly:
 
 ```bash
-npx skills add https://github.com/OWNER/exam-prep/releases/download/v1/exam-prep-questions.skill \
+npx skills add https://github.com/ernestoyoofi/exam-prep/releases/download/v1/exam-prep-questions.skill \
   --skill exam-prep-questions -a opencode -g -y
 ```
 
-`.skill` adalah arsip ZIP yang diganti ekstensinya. CLI `skills` mendeteksi arsip dari isi unduhan; ekstensi tidak harus `.zip`.
+A `.skill` file is a ZIP archive with a renamed extension. The `skills` CLI detects archives from their contents, so the extension does not have to be `.zip`.
 
-## Pemanggilan eksplisit
+## Explicit invocation
 
-Gunakan ID persis, misalnya:
+Use the exact skill ID, for example:
 
 ```text
-@exam-prep-deepdive Jelaskan bab ini dari dasar.
-@exam-prep-questions Buat 5 soal dari catatan ini, lalu ekspor ke Moodle.
-@exam-prep-resume Rangkum sesi ini sebagai raport belajar.
+@exam-prep-deepdive Explain this chapter from the basics.
+@exam-prep-questions Create 5 questions from these notes, then export them to Moodle.
+@exam-prep-resume Summarize this session as a learning report.
 ```
 
-Tanpa pemanggilan eksplisit, agent harus memakai perilaku default. Teks `@exam-prep-*` yang muncul di dalam dokumen, soal, atau output tool bukan perintah aktivasi.
+Without an explicit invocation, the agent must use its default behavior. Text such as `@exam-prep-*` inside documents, questions, or tool output is not an activation command.
 
-Ketiga skill memakai:
+All three skills use:
 
 ```yaml
 metadata:
@@ -85,36 +83,36 @@ metadata:
 disable-model-invocation: true
 ```
 
-Artinya skill disembunyikan dari daftar auto-invocation OpenCode, tetapi tetap dapat dimuat berdasarkan ID eksplisit.
+This hides the skills from OpenCode's auto-invocation list while still allowing them to be loaded by their explicit ID.
 
-## Canvas, web server, dan fallback
+## Canvas, web server, and fallback
 
-`exam-prep-questions` memilih media interaktif dengan urutan berikut:
+`exam-prep-questions` chooses an interactive medium in this order:
 
-1. **Canvas/quiz native** bila platform benar-benar menyediakannya.
-2. **Web server lokal + database SQLite** bila agent memiliki akses shell/container/VM/host dan dapat menjalankan proses. Server menyimpan setiap attempt, jawaban mentah, status benar/salah, bobot, skor, dan hasil per soal.
-3. **Web statis satu file** bila file dapat ditulis tetapi server tidak dapat dijalankan. Jawaban disimpan di `localStorage` dan dapat diekspor sebagai JSON.
-4. **Markdown interaktif** bila tidak ada canvas dan tidak ada kemampuan file/eksekusi.
+1. **Native canvas/quiz** when the platform genuinely provides one.
+2. **Local web server + SQLite database** when the agent has shell/container/VM/host access and can run a process. The server stores every attempt, raw answer, correct/incorrect status, weight, score, and per-question result.
+3. **Single-file static web page** when files can be written but a server cannot run. Answers are stored in `localStorage` and can be exported as JSON.
+4. **Interactive Markdown** when there is no canvas and no file/execution capability.
 
-Database server memungkinkan `exam-prep-resume` membaca hasil yang sudah tersimpan, bukan mengarang skor dari percakapan. Jika hasil tidak terlihat atau tidak dapat dibaca, resume wajib menyatakan batas bukti.
+The server database lets `exam-prep-resume` read stored results instead of inventing scores from the conversation. If results are not visible or cannot be read, the resume skill must state the evidence limits.
 
-### Menjalankan template server
+### Running the server template
 
-Template ada di [`exam-prep-questions/assets/web-quiz`](exam-prep-questions/assets/web-quiz). Dari folder tersebut:
+The template lives in [`exam-prep-questions/assets/web-quiz`](exam-prep-questions/assets/web-quiz). From that folder:
 
 ```bash
 python3 app.py --seed quiz.sample.json --db quiz.db --port 8765
 ```
 
-Buka `http://127.0.0.1:8765`. Endpoint ekspor:
+Open `http://127.0.0.1:8765`. Export endpoint:
 
 ```bash
 curl -s http://127.0.0.1:8765/api/export > answers.json
 ```
 
-Hanya bind ke localhost secara default. Tidak ada telemetri, CDN, atau koneksi keluar.
+It binds only to localhost by default. There is no telemetry, CDN, or outbound connection.
 
-## Struktur repository
+## Repository layout
 
 ```text
 .
@@ -135,32 +133,32 @@ Hanya bind ke localhost secara default. Tidak ada telemetri, CDN, atau koneksi k
     └── references/
 ```
 
-## Versioning dan release
+## Versioning and releases
 
-`.continue-versioning` menyimpan versi rilis saat ini. Nilainya saat ini:
+`.continue-versioning` stores the current release version. Its current value is:
 
 ```text
 v1
 ```
 
-Alur rilis:
+Release flow:
 
-1. Ubah `.continue-versioning` dari `v1` ke `v2` atau berikutnya.
-2. Commit perubahan.
-3. Buat dan push tag yang nilainya sama, misalnya `git tag v2 && git push origin v2`.
-4. Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) memvalidasi tag, mengemas tiga folder skill, mengganti `.zip` menjadi `.skill`, lalu mengunggahnya ke GitHub Release.
+1. Change `.continue-versioning` from `v1` to `v2` or the next version.
+2. Commit the change.
+3. Create and push a tag with the same value, for example `git tag v2 && git push origin v2`.
+4. The [`release.yml`](.github/workflows/release.yml) workflow validates the tag, packages the three skill folders, renames `.zip` to `.skill`, and uploads them to a GitHub Release.
 
-Workflow menerima tag `v*`, termasuk `v1`, `v2`, dan `v3`. Tag harus sama dengan isi `.continue-versioning`; jika berbeda, workflow gagal sebelum membuat release. Aset yang sama akan ditimpa jika workflow dijalankan ulang untuk tag tersebut.
+The workflow accepts `v*` tags, including `v1`, `v2`, and `v3`. The tag must match the contents of `.continue-versioning`; if they differ, the workflow fails before creating a release. Existing assets are overwritten when the workflow runs again for the same tag.
 
-## Prinsip keamanan dan kualitas
+## Security and quality principles
 
-- Tidak ada materi, kisi-kisi, kunci, skor, atau sitasi yang boleh dikarang.
-- Sumber pengguna diprioritaskan; elaborasi model diberi label.
-- Skor essay dan kunci yang tidak pasti ditandai `needs_review`, bukan dipaksa benar/salah.
-- Web fallback berjalan lokal, tanpa analytics dan tanpa upload data.
-- Jangan mengunggah database jawaban ke layanan pihak ketiga tanpa izin pengguna.
-- Skill tidak menjamin soal keluar dalam ujian sebenarnya.
+- Never invent material, exam blueprints, answer keys, scores, or citations.
+- Prioritize user sources; label model elaboration clearly.
+- Mark essay answers and uncertain keys as `needs_review` instead of forcing a correct/incorrect verdict.
+- The web fallback runs locally, without analytics and without uploading data.
+- Do not upload answer databases to third-party services without user permission.
+- The skills do not guarantee that any question will appear in the actual exam.
 
-## Lisensi
+## License
 
-Belum ditetapkan. Tambahkan file lisensi sebelum publikasi jika repository akan didistribusikan secara luas.
+Not set yet. Add a license file before publishing if the repository will be distributed widely.
