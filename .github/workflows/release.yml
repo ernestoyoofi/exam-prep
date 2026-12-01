@@ -1,0 +1,92 @@
+name: Release skill bundles
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Package and publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="$(tr -d '[:space:]' < .continue-versioning)"
+
+          if [[ ! "$tag" =~ ^v[0-9]+$ ]]; then
+            echo "Tag '$tag' tidak didukung. Gunakan format v1, v2, v3, ..." >&2
+            exit 1
+          fi
+
+          if [[ "$tag" != "$version" ]]; then
+            echo "Tag '$tag' tidak sama dengan .continue-versioning ('$version')." >&2
+            exit 1
+          fi
+
+      - name: Validate skill layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          for skill in exam-prep-deepdive exam-prep-questions exam-prep-resume; do
+            if [[ ! -f "$skill/SKILL.md" ]]; then
+              echo "SKILL.md tidak ditemukan untuk $skill" >&2
+              exit 1
+            fi
+            if [[ ! -f "$skill/references/RULES.md" ]]; then
+              echo "RULES.md tidak ditemukan untuk $skill" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build .skill assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          for skill in exam-prep-deepdive exam-prep-questions exam-prep-resume; do
+            zip -r -X "dist/${skill}.zip" "$skill" \
+              -x '*/__pycache__/*' '*.pyc' '*/.DS_Store'
+            mv "dist/${skill}.zip" "dist/${skill}.skill"
+
+            if ! unzip -Z1 "dist/${skill}.skill" | grep -qx "${skill}/SKILL.md"; then
+              echo "Arsip ${skill}.skill tidak memuat ${skill}/SKILL.md" >&2
+              exit 1
+            fi
+          done
+
+          ls -lh dist
+
+      - name: Create release or attach assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.skill --clobber
+          else
+            gh release create "$tag" dist/*.skill \
+              --title "Exam Prep Skills $tag" \
+              --generate-notes \
+              --verify-tag
+          fi

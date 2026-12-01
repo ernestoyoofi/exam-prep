@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kuis Latihan</title>
+  <style>
+    :root{
+      color-scheme: light;
+      --bg:#fafafa;
+      --panel:#ffffff;
+      --panel-soft:#f4f4f5;
+      --text:#18181b;
+      --muted:#71717a;
+      --border:#e4e4e7;
+      --accent:#3f3f46;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      background:var(--bg);
+      color:var(--text);
+      font:15px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    }
+    main{max-width:760px;margin:32px auto;padding:0 20px 48px}
+    header{margin-bottom:20px}
+    h1{font-size:24px;line-height:1.25;margin:0 0 6px}
+    h2{font-size:18px;margin:0 0 10px}
+    p{margin:0 0 10px}
+    .muted{color:var(--muted);font-size:13px}
+    .notice{border:1px solid var(--border);background:var(--panel-soft);border-radius:8px;padding:10px 12px;margin:12px 0;font-size:14px}
+    fieldset{background:var(--panel);border:1px solid var(--border);border-radius:8px;margin:12px 0;padding:16px}
+    legend{font-weight:600;padding:0 4px}
+    .prompt{margin:8px 0 12px}
+    .choice{display:flex;align-items:flex-start;gap:8px;padding:7px 0;cursor:pointer}
+    .choice input{margin-top:4px}
+    .hint{color:var(--muted);font-size:13px;margin:6px 0 8px}
+    input[type="text"],input[type="number"],textarea{
+      width:100%;border:1px solid var(--border);border-radius:6px;padding:9px;
+      background:var(--panel);color:var(--text);font:inherit;
+    }
+    textarea{min-height:110px;resize:vertical}
+    button{
+      border:1px solid var(--border);border-radius:6px;background:var(--panel);
+      color:var(--text);padding:9px 12px;font:inherit;cursor:pointer;
+    }
+    button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .actions{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+    .summary{border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:14px;margin:16px 0}
+    .result{border-top:1px solid var(--border);margin-top:12px;padding-top:10px;font-size:14px}
+    .result strong{font-weight:600}
+    .status-correct{color:var(--text)}
+    .status-incorrect,.status-partial,.status-unanswered,.status-needs_review{color:var(--muted)}
+    .key{background:var(--panel-soft);border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-top:8px}
+    .save-state{min-height:1.3em}
+    .hidden{display:none}
+    @media (max-width:520px){main{margin:20px auto;padding:0 14px 40px}fieldset{padding:12px}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Kuis Latihan</h1>
+    <p class="muted" id="meta"></p>
+  </header>
+
+  <div class="notice" id="notice" aria-live="polite">Memuat kuis...</div>
+  <section class="summary hidden" id="summary" aria-live="polite"></section>
+  <form id="quizForm"></form>
+
+  <div class="actions">
+    <button type="button" class="primary" id="submitButton">Kirim jawaban</button>
+    <button type="button" id="newButton">Attempt baru</button>
+    <button type="button" id="exportButton">Export JSON</button>
+    <span class="muted save-state" id="saveState" aria-live="polite"></span>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+const state = {
+  quiz: null,
+  questions: [],
+  attempt: null,
+  answers: {},
+  notice: "",
+  saveTimer: null,
+  pending: new Set()
+};
+
+const ATTEMPT_KEY = "exam-prep-questions:attempt-id";
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function setNotice(message) {
+  state.notice = message;
+  document.getElementById("notice").textContent = message;
+  document.getElementById("notice").classList.toggle("hidden", !message);
+}
+
+function setSaveState(message) {
+  document.getElementById("saveState").textContent = message || "";
+}
+
+async function api(path, options) {
+  const response = await fetch(path, {
+    cache: "no-store",
+    headers: {"Content-Type": "application/json"},
+    ...options
+  });
+  let body = null;
+  try { body = await response.json(); } catch {}
+  if (!response.ok) {
+    throw new Error((body && body.error) || ("HTTP " + response.status));
+  }
+  return body;
+}
+
+function labelStatus(status) {
+  return {
+    correct: "Benar",
+    incorrect: "Salah",
+    partial: "Sebagian",
+    unanswered: "Kosong",
+    needs_review: "Perlu review",
+    draft: "Draft"
+  }[status] || status;
+}
+
+function labelType(type) {
+  return {
+    single_choice: "Pilihan ganda — 1 jawaban benar",
+    multi_select: "Pilihan lebih dari satu — pilih semua yang benar",
+    short_answer: "Isian singkat",
+    numerical: "Isian numerik",
+    essay: "Uraian"
+  }[type] || type;
+}
+
+function percent(value) {
+  return value === null || value === undefined ? "tidak tersedia" : Math.round(value * 100) + "%";
+}
+
+function answerFor(id) {
+  return state.answers[id] || {selected_options: [], answer_text: "", status: "draft"};
+}
+
+function setAnswer(id, patch) {
+  const previous = answerFor(id);
+  state.answers[id] = {...previous, ...patch};
+}
+
+function quizMeta() {
+  if (!state.quiz) return "";
+  const parts = [
+    state.quiz.level || "unknown",
+    state.quiz.subject || "unknown",
+    state.quiz.total_questions + " soal",
+    "sumber: " + (state.quiz.source || "unknown")
+  ];
+  if (state.quiz.order_seed || state.quiz.weight_seed) {
+    parts.push("seed " + (state.quiz.order_seed || "-") + "/" + (state.quiz.weight_seed || "-"));
+  }
+  return parts.join(" · ");
+}
+
+function renderHeader() {
+  document.getElementById("title").textContent = state.quiz ? state.quiz.title : "Kuis Latihan";
+  document.getElementById("meta").textContent = quizMeta();
+}
+
+function renderInputs(question, locked) {
+  const wrapper = el("div");
+  const answer = answerFor(question.id);
+
+  if (question.question_type === "single_choice" || question.question_type === "multi_select") {
+    if (question.question_type === "multi_select") {
+      wrapper.appendChild(el("p", "hint", "Pilih semua yang benar."));
+    }
+    (question.options || []).forEach((option) => {
+      const label = el("label", "choice");
+      const input = document.createElement("input");
+      input.type = question.question_type === "single_choice" ? "radio" : "checkbox";
+      input.name = "q_" + question.id;
+      input.value = option;
+      input.checked = (answer.selected_options || []).includes(option);
+      input.disabled = locked;
+      input.addEventListener("change", () => {
+        if (question.question_type === "single_choice") {
+          setAnswer(question.id, {selected_options: [option], answer_text: ""});
+        } else {
+          const selected = (answerFor(question.id).selected_options || []).slice();
+          const index = selected.indexOf(option);
+          if (input.checked && index < 0) selected.push(option);
+          if (!input.checked && index >= 0) selected.splice(index, 1);
+          setAnswer(question.id, {selected_options: selected, answer_text: ""});
+        }
+        scheduleSave(question.id);
+      });
+      label.appendChild(input);
+      label.appendChild(el("span", "", option));
+      wrapper.appendChild(label);
+    });
+    return wrapper;
+  }
+
+  if (question.question_type === "short_answer" || question.question_type === "numerical") {
+    const input = document.createElement("input");
+    input.type = question.question_type === "numerical" ? "number" : "text";
+    input.step = question.question_type === "numerical" ? "any" : undefined;
+    input.inputMode = question.question_type === "numerical" ? "decimal" : undefined;
+    input.value = answer.answer_text || "";
+    input.disabled = locked;
+    input.addEventListener("input", () => {
+      setAnswer(question.id, {selected_options: [], answer_text: input.value});
+      scheduleSave(question.id);
+    });
+    wrapper.appendChild(input);
+    if (question.question_type === "numerical") {
+      wrapper.appendChild(el("p", "hint", "Tulis angka saja." + (question.unit ? " Satuan: " + question.unit + "." : "")));
+    }
+    return wrapper;
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = answer.answer_text || "";
+  textarea.disabled = locked;
+  textarea.addEventListener("input", () => {
+    setAnswer(question.id, {selected_options: [], answer_text: textarea.value});
+    scheduleSave(question.id);
+  });
+  wrapper.appendChild(textarea);
+  return wrapper;
+}
+
+function renderResult(question, result) {
+  if (!result) return null;
+  const box = el("div", "result");
+  const status = el("p", "status-" + (result.status || "unanswered"));
+  status.appendChild(el("strong", "", labelStatus(result.status)));
+  status.appendChild(document.createTextNode(
+    " · " + (result.awarded_score ?? 0) + "/" + (result.weight ?? question.weight ?? 0) + " poin"
+  ));
+  box.appendChild(status);
+
+  const selected = (result.selected_options || []).length
+    ? result.selected_options.join("; ")
+    : (result.answer_text ? result.answer_text : "tidak dijawab");
+  box.appendChild(el("p", "muted", "Jawaban Anda: " + selected));
+
+  const key = result.correct_answer || {};
+  const keyBox = el("div", "key");
+  keyBox.appendChild(el("div", "", "Kunci:"));
+  if (key.correct_options && key.correct_options.length) {
+    keyBox.appendChild(el("div", "", key.correct_options.join("; ")));
+  } else if (key.correct_answers && key.correct_answers.length) {
+    keyBox.appendChild(el("div", "", key.correct_answers.join("; ")));
+  } else if (key.numeric_value !== null && key.numeric_value !== undefined) {
+    keyBox.appendChild(el("div", "", String(key.numeric_value) + (key.unit ? " " + key.unit : "") +
+      (key.tolerance !== null && key.tolerance !== undefined ? " (toleransi " + key.tolerance + ")" : "")));
+  } else if (key.rubric && key.rubric.length) {
+    const list = el("ul");
+    key.rubric.forEach((item) => list.appendChild(el("li", "", item)));
+    keyBox.appendChild(list);
+  } else {
+    keyBox.appendChild(el("div", "muted", "Perlu review manual."));
+  }
+  if (result.explanation) keyBox.appendChild(el("p", "muted", result.explanation));
+  box.appendChild(keyBox);
+  return box;
+}
+
+function renderQuiz() {
+  const form = document.getElementById("quizForm");
+  form.textContent = "";
+  const locked = Boolean(state.attempt && state.attempt.submitted);
+
+  state.questions.forEach((question, index) => {
+    const fieldset = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = (index + 1) + ". " + labelType(question.question_type) + " · " + question.weight + " poin";
+    fieldset.appendChild(legend);
+    fieldset.appendChild(el("p", "prompt", question.prompt));
+    fieldset.appendChild(renderInputs(question, locked));
+    const result = state.answers[question.id];
+    if (locked && result) {
+      const resultBox = renderResult(question, result);
+      if (resultBox) fieldset.appendChild(resultBox);
+    }
+    form.appendChild(fieldset);
+  });
+
+  renderHeader();
+  renderSummary();
+  document.getElementById("submitButton").disabled = locked;
+  document.getElementById("submitButton").textContent = locked ? "Sudah dikirim" : "Kirim jawaban";
+}
+
+function renderSummary() {
+  const box = document.getElementById("summary");
+  if (!state.attempt || !state.attempt.submitted) {
+    box.textContent = "";
+    box.classList.add("hidden");
+    return;
+  }
+  box.textContent = "";
+  box.classList.remove("hidden");
+  box.appendChild(el("h2", "", "Hasil"));
+  const attempt = state.attempt;
+  box.appendChild(el("p", "",
+    "Skor " + attempt.total_score + "/" + attempt.max_score +
+    " · weighted " + percent(attempt.weighted_accuracy) +
+    " · simple " + percent(attempt.simple_accuracy)
+  ));
+  box.appendChild(el("p", "muted",
+    "Benar " + attempt.fully_correct +
+    " · Parsial " + attempt.partial +
+    " · Salah " + attempt.incorrect +
+    " · Kosong " + attempt.unanswered +
+    " · Perlu review " + attempt.needs_review
+  ));
+  if (attempt.needs_review > 0) {
+    box.appendChild(el("p", "muted", "Essay atau kunci yang ditandai perlu review tidak dinilai otomatis."));
+  }
+}
+
+function scheduleSave(questionId) {
+  state.pending.add(questionId);
+  setSaveState("Menyimpan...");
+  if (state.saveTimer) clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(flushPending, 250);
+}
+
+async function flushPending() {
+  state.saveTimer = null;
+  const ids = [...state.pending];
+  state.pending.clear();
+  if (!ids.length || !state.attempt || state.attempt.submitted) return;
+  try {
+    await Promise.all(ids.map(saveAnswer));
+    setSaveState("Tersimpan");
+  } catch (error) {
+    ids.forEach((id) => state.pending.add(id));
+    setSaveState("Gagal menyimpan: " + error.message);
+  }
+}
+
+async function saveAnswer(questionId) {
+  const answer = answerFor(questionId);
+  await api("/api/attempts/" + encodeURIComponent(state.attempt.attempt_id) + "/answers", {
+    method: "POST",
+    body: JSON.stringify({
+      question_id: questionId,
+      selected_options: answer.selected_options || [],
+      answer_text: answer.answer_text || ""
+    })
+  });
+}
+
+async function loadAttempt(attemptId) {
+  const payload = await api("/api/attempts/" + encodeURIComponent(attemptId));
+  state.attempt = payload.attempt;
+  state.answers = {};
+  (payload.answers || []).forEach((answer) => { state.answers[answer.question_id] = answer; });
+  return payload;
+}
+
+async function createAttempt() {
+  const payload = await api("/api/attempts", {method: "POST", body: "{}"});
+  state.attempt = payload.attempt;
+  state.answers = {};
+  localStorage.setItem(ATTEMPT_KEY, state.attempt.attempt_id);
+  return payload;
+}
+
+async function boot() {
+  try {
+    const quizPayload = await api("/api/quiz");
+    state.quiz = quizPayload.quiz;
+    state.questions = quizPayload.questions || [];
+
+    const existingId = localStorage.getItem(ATTEMPT_KEY);
+    if (existingId) {
+      try {
+        await loadAttempt(existingId);
+      } catch (error) {
+        localStorage.removeItem(ATTEMPT_KEY);
+        await createAttempt();
+      }
+    } else {
+      await createAttempt();
+    }
+
+    setNotice("");
+    renderQuiz();
+  } catch (error) {
+    setNotice("Tidak dapat memuat kuis: " + error.message);
+  }
+}
+
+async function submitQuiz() {
+  if (!state.attempt || state.attempt.submitted) return;
+  const answered = Object.values(state.answers).some((answer) => {
+    return (answer.selected_options || []).length || String(answer.answer_text || "").trim();
+  });
+  if (!answered && !window.confirm("Belum ada jawaban. Kirim attempt kosong?")) return;
+
+  if (state.saveTimer) clearTimeout(state.saveTimer);
+  state.saveTimer = null;
+  state.pending.clear();
+
+  const button = document.getElementById("submitButton");
+  button.disabled = true;
+  button.textContent = "Mengirim...";
+  try {
+    const payload = await api(
+      "/api/attempts/" + encodeURIComponent(state.attempt.attempt_id) + "/submit",
+      {method: "POST", body: JSON.stringify({answers: state.answers})}
+    );
+    state.attempt = payload.attempt;
+    state.answers = {};
+    (payload.answers || []).forEach((answer) => { state.answers[answer.question_id] = answer; });
+    setSaveState("");
+    setNotice("");
+    renderQuiz();
+    window.scrollTo({top: 0, behavior: "smooth"});
+  } catch (error) {
+    setNotice("Gagal mengirim: " + error.message);
+    button.disabled = false;
+    button.textContent = "Kirim jawaban";
+  }
+}
+
+async function newAttempt() {
+  if (!window.confirm("Mulai attempt baru? Hasil attempt lama tetap tersimpan di database.")) return;
+  if (state.saveTimer) clearTimeout(state.saveTimer);
+  state.saveTimer = null;
+  state.pending.clear();
+  localStorage.removeItem(ATTEMPT_KEY);
+  try {
+    await createAttempt();
+    setNotice("");
+    renderQuiz();
+    window.scrollTo({top: 0, behavior: "smooth"});
+  } catch (error) {
+    setNotice("Gagal membuat attempt baru: " + error.message);
+  }
+}
+
+async function exportJson() {
+  try {
+    const payload = await api("/api/export");
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type: "application/json"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "answers.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    setSaveState("Export dibuat");
+  } catch (error) {
+    setNotice("Gagal mengekspor: " + error.message);
+  }
+}
+
+document.getElementById("submitButton").addEventListener("click", submitQuiz);
+document.getElementById("newButton").addEventListener("click", newAttempt);
+document.getElementById("exportButton").addEventListener("click", exportJson);
+boot();
+</script>
+</body>
+</html>

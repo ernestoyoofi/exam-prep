@@ -1,0 +1,14 @@
+# Generated quiz output and local data
+exam-prep-output/
+dist/
+*.db
+*.db-journal
+answers.json
+export.json
+
+# Python
+__pycache__/
+*.py[cod]
+
+# OS / editor
+.DS_Store
