@@ -196,6 +196,14 @@ def normalize_question(raw: dict, index: int) -> dict:
 
     if question_type in {"single_choice", "multi_select"} and len(options) < 2:
         raise ValueError(f"questions[{index}] needs at least two options")
+    if len(options) != len(set(options)):
+        raise ValueError(f"questions[{index}] has duplicate options")
+    if len(correct_options) != len(set(correct_options)):
+        raise ValueError(f"questions[{index}] has duplicate keys")
+    if question_type in {"single_choice", "multi_select"} and any(
+        key not in options for key in correct_options
+    ):
+        raise ValueError(f"questions[{index}] has a key that is not an option")
 
     answer_status = str(raw.get("answer_status") or "").strip()
     if not answer_status:
@@ -954,6 +962,8 @@ def make_handler(db_path: Path, index_path: Path):
                 length = int(length_header)
             except ValueError as exc:
                 raise ApiError(400, "Content-Length tidak valid.") from exc
+            if length < 0:
+                raise ApiError(400, "Content-Length tidak valid.")
             if length > MAX_BODY_BYTES:
                 raise ApiError(413, "Request terlalu besar.")
             raw = self.rfile.read(length) if length else b""
