@@ -18,10 +18,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Download tagged source
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/source.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/refs/tags/${GITHUB_REF_NAME}"
+          tar -xzf "$archive" -C . --strip-components=1
 
       - name: Validate release tag
         shell: bash
@@ -78,6 +82,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
